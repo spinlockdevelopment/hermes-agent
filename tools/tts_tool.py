@@ -1032,7 +1032,19 @@ def _generate_openai_tts(text: str, output_path: str, tts_config: Dict[str, Any]
         response_format = "mp3"
 
     OpenAIClient = _import_openai_client()
-    client = OpenAIClient(api_key=api_key, base_url=base_url)
+    client_kwargs = {"api_key": api_key, "base_url": base_url}
+    # Optional client timeout (seconds) from config: tts.openai.timeout, then tts.timeout.
+    # Passing a float sets every httpx phase (connect/read/write/pool), so this also
+    # lifts the OpenAI SDK's short 5s connect timeout — important for a local TTS
+    # server (e.g. Kokoro/MLX-audio) that lazy-loads its model on the first request
+    # after an idle period or restart.
+    _tts_timeout = oai_config.get("timeout", tts_config.get("timeout"))
+    if _tts_timeout is not None:
+        try:
+            client_kwargs["timeout"] = float(_tts_timeout)
+        except (TypeError, ValueError):
+            pass
+    client = OpenAIClient(**client_kwargs)
     try:
         create_kwargs = {
             "model": model,
